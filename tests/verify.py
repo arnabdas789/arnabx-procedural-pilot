@@ -1,4 +1,5 @@
 with open("index.html", "r", encoding="utf-8") as f:
     html = f.read()
-assert "drawProceduralSliceLoft" in html and "GAITS" in html and "springs" in html
-print("PASS: Procedural 3D Anime Engine verified (", len(html), "bytes)")
+for token in ("drawProceduralSliceLoft", "GAITS", "THEMES", "snapBtn", "jsonBtn"):
+    assert token in html, f"Missing {token}"
+print("PASS: Procedural 3D Anime Studio v2.0 verified (", len(html), "bytes)")
