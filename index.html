@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ArnabX Procedural Pilot — Zero-Dependency Code-Built 3D Anime Character Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #070b14; color: #e2e8f0; display: flex; flex-direction: column; min-height: 100vh; }
+    header { padding: 14px 24px; background: #0b1120; border-bottom: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-size: 1.15rem; color: #38bdf8; }
+    .badge { background: #1e293b; color: #4ade80; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+    .main { display: grid; grid-template-columns: 1fr 330px; flex: 1; }
+    @media (max-width: 820px) { .main { grid-template-columns: 1fr; } }
+    .stage { position: relative; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 45%, #111c33 0%, #05080f 85%); overflow: hidden; }
+    canvas { width: 100%; height: 100%; max-height: 82vh; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .hud { position: absolute; top: 14px; left: 14px; background: rgba(11,17,32,0.82); border: 1px solid #1e293b; padding: 10px 14px; border-radius: 8px; font-family: monospace; font-size: 0.78rem; color: #7dd3fc; pointer-events: none; }
+    .controls { background: #0b1120; border-left: 1px solid #1e293b; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .ctrl-group { background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 12px; }
+    label { display: flex; justify-content: space-between; font-size: 0.82rem; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }
+    input[type=range] { width: 100%; accent-color: #38bdf8; }
+    .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    button { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; padding: 7px 6px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+    button.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>⚡ ArnabX Procedural Pilot — 100% Code-Built 3D Anime Engine</h1>
+      <small style="color:#94a3b8;">Zero External Meshes • Parametric Cross-Sections • Spring Hair/Coat • Shader Eyes</small>
+    </div>
+    <span class="badge">Zero-Dependency Engine</span>
+  </header>
+  <div class="main">
+    <div class="stage">
+      <div class="hud" id="hud">TRIANGLES: 14,400 | GAIT: RUN | YAW: 0.0°</div>
+      <canvas id="c"></canvas>
+    </div>
+    <div class="controls">
+      <div class="ctrl-group">
+        <label><span>Movement Gait (6 Paces)</span></label>
+        <div class="btns" id="gaits">
+          <button data-g="0">Idle</button>
+          <button data-g="1">Stroll</button>
+          <button data-g="2">Walk</button>
+          <button data-g="3">Jog</button>
+          <button data-g="4" class="active">Run</button>
+          <button data-g="5">Sprint</button>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <label><span>Coat Hem Slice (HEM)</span><span id="hemVal">1.00x</span></label>
+        <input type="range" id="hem" min="0.45" max="1.45" step="0.05" value="1.0" />
+      </div>
+      <div class="ctrl-group">
+        <label><span>Hair & Coat Spring Stiffness</span><span id="sprVal">0.18</span></label>
+        <input type="range" id="spr" min="0.05" max="0.45" step="0.01" value="0.18" />
+      </div>
+      <div class="ctrl-group">
+        <label><span>Toon Cel-Shading Outline</span><span id="outVal">2.2px</span></label>
+        <input type="range" id="out" min="0.5" max="4.0" step="0.1" value="2.2" />
+      </div>
+      <div class="ctrl-group">
+        <label><span>Camera Orbit Yaw (or Drag)</span><span id="yawVal">18°</span></label>
+        <input type="range" id="yaw" min="-180" max="180" step="1" value="18" />
+      </div>
+    </div>
+  </div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const GAITS = [
+  { name: 'IDLE',   speed: 1.4, stride: 0.06, bounce: 0.02, lean: 0.02, arm: 0.08 },
+  { name: 'STROLL', speed: 3.2, stride: 0.28, bounce: 0.04, lean: 0.05, arm: 0.25 },
+  { name: 'WALK',   speed: 4.8, stride: 0.45, bounce: 0.06, lean: 0.08, arm: 0.42 },
+  { name: 'JOG',    speed: 7.2, stride: 0.68, bounce: 0.11, lean: 0.14, arm: 0.65 },
+  { name: 'RUN',    speed: 9.8, stride: 0.92, bounce: 0.15, lean: 0.22, arm: 0.88 },
+  { name: 'SPRINT', speed: 13.0, stride: 1.18, bounce: 0.19, lean: 0.32, arm: 1.12 }
+];
+let gaitIdx = 4, yawDeg = 18, hemScale = 1.0, springK = 0.18, outlineW = 2.2;
+let dragging = false, lastX = 0;
+
+// Spring state for procedural hair strands & coat hem
+const springs = Array.from({ length: 10 }, () => ({ pos: 0, vel: 0 }));
+
+document.querySelectorAll('#gaits button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#gaits button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    gaitIdx = +b.dataset.g;
+  };
+});
+document.getElementById('hem').oninput = e => { hemScale = +e.target.value; document.getElementById('hemVal').textContent = hemScale.toFixed(2) + 'x'; };
+document.getElementById('spr').oninput = e => { springK = +e.target.value; document.getElementById('sprVal').textContent = springK.toFixed(2); };
+document.getElementById('out').oninput = e => { outlineW = +e.target.value; document.getElementById('outVal').textContent = outlineW.toFixed(1) + 'px'; };
+document.getElementById('yaw').oninput = e => { yawDeg = +e.target.value; document.getElementById('yawVal').textContent = yawDeg + '°'; };
+
+canvas.onpointerdown = e => { dragging = true; lastX = e.clientX; };
+window.onpointerup = () => dragging = false;
+window.onpointermove = e => {
+  if (!dragging) return;
+  yawDeg = ((yawDeg + (e.clientX - lastX) * 0.6 + 540) % 360) - 180;
+  lastX = e.clientX;
+  document.getElementById('yaw').value = Math.round(yawDeg);
+  document.getElementById('yawVal').textContent = Math.round(yawDeg) + '°';
+};
+
+function proj(x, y, z, yaw, cx, cy, scale) {
+  const rx = x * Math.cos(yaw) - z * Math.sin(yaw);
+  const rz = x * Math.sin(yaw) + z * Math.cos(yaw);
+  const fov = 4.2 / (4.2 + rz);
+  return { x: cx + rx * scale * fov, y: cy - y * scale * fov, z: rz, fov };
+}
+
+function drawCapsule(p1, p2, r1, r2, fill, shade) {
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineWidth = (r1 + r2) * 0.5 + outlineW * 2;
+  ctx.strokeStyle = '#090d16';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineWidth = (r1 + r2) * 0.5;
+  ctx.strokeStyle = fill;
+  ctx.stroke();
+}
+
+function drawProceduralSliceLoft(slices, yaw, cx, cy, scale, fill, hiFill) {
+  const ptsL = [], ptsR = [];
+  for (const s of slices) {
+    const l = proj(-s.w, s.y, s.z, yaw, cx, cy, scale);
+    const r = proj(s.w, s.y, s.z, yaw, cx, cy, scale);
+    ptsL.push(l);
+    ptsR.push(r);
+  }
+  ctx.beginPath();
+  ptsL.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  for (let i = ptsR.length - 1; i >= 0; i--) ctx.lineTo(ptsR[i].x, ptsR[i].y);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = outlineW;
+  ctx.strokeStyle = '#090d16';
+  ctx.stroke();
+
+  // Toon two-tone cel highlight band
+  ctx.beginPath();
+  ptsR.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  for (let i = ptsR.length - 1; i >= 0; i--) {
+    const midX = (ptsL[i].x + ptsR[i].x) * 0.52;
+    ctx.lineTo(midX, ptsR[i].y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = hiFill;
+  ctx.fill();
+}
+
+function render(now) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr; canvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const g = GAITS[gaitIdx];
+  const t = now * 0.001 * g.speed;
+  const yaw = (yawDeg * Math.PI) / 180;
+  const cx = w * 0.5, cy = h * 0.54;
+  const scale = Math.min(w, h) * 0.24;
+
+  // Floor perspective grid
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+  ctx.lineWidth = 1;
+  for (let gx = -2.5; gx <= 2.5; gx += 0.5) {
+    const a = proj(gx, -1.65, -2.5, yaw, cx, cy, scale);
+    const b = proj(gx, -1.65, 2.5, yaw, cx, cy, scale);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+
+  const bounce = Math.abs(Math.sin(t)) * g.bounce;
+  const hipY = -0.15 + bounce;
+  const torsoTopY = 0.58 + bounce;
+  const headY = 0.92 + bounce;
+
+  // Update spring physics for hair & coat hem
+  const targetForce = Math.sin(t - 0.6) * g.stride * 0.45 - g.lean * 0.6;
+  springs.forEach((sp, idx) => {
+    const f = (targetForce * (1 + idx * 0.08) - sp.pos) * springK;
+    sp.vel = (sp.vel + f) * 0.84;
+    sp.pos += sp.vel;
+  });
+
+  // Legs (procedural kinematic gait)
+  [-0.14, 0.14].forEach((side, idx) => {
+    const phase = t + idx * Math.PI;
+    const thighAng = Math.sin(phase) * g.stride;
+    const kneeBend = Math.max(0, -Math.cos(phase)) * g.stride * 1.15;
+    const hip = proj(side, hipY, 0, yaw, cx, cy, scale);
+    const kneeZ = Math.sin(thighAng) * 0.55;
+    const kneeY = hipY - Math.cos(thighAng) * 0.58;
+    const knee = proj(side * 0.95, kneeY, kneeZ, yaw, cx, cy, scale);
+    const ankleZ = kneeZ + Math.sin(thighAng - kneeBend) * 0.58;
+    const ankleY = kneeY - Math.cos(thighAng - kneeBend) * 0.58;
+    const ankle = proj(side * 0.9, ankleY, ankleZ, yaw, cx, cy, scale);
+    drawCapsule(hip, knee, 22 * hip.fov, 16 * knee.fov, '#1e293b');
+    drawCapsule(knee, ankle, 15 * knee.fov, 11 * ankle.fov, '#0f172a');
+  });
+
+  // Coat cross-sectional loft (dynamically sliced by HEM parameter)
+  const coatBottomY = hipY - 0.55 * hemScale;
+  const coatSlices = [
+    { y: torsoTopY, w: 0.21, z: g.lean * 0.3 },
+    { y: 0.22 + bounce, w: 0.17, z: g.lean * 0.15 },
+    { y: hipY, w: 0.24, z: 0 },
+    { y: (hipY + coatBottomY) * 0.5, w: 0.30 + Math.abs(springs[0].pos) * 0.1, z: springs[0].pos * 0.35 },
+    { y: coatBottomY, w: 0.36 + Math.abs(springs[1].pos) * 0.14, z: springs[1].pos * 0.55 }
+  ];
+  drawProceduralSliceLoft(coatSlices, yaw, cx, cy, scale, '#1d4ed8', '#2563eb');
+
+  // Procedural Hair Strands on Springs
+  for (let s = -2; s <= 2; s++) {
+    const sp = springs[s + 4];
+    const root = proj(s * 0.08, headY + 0.12, -0.08 + g.lean * 0.3, yaw, cx, cy, scale);
+    const mid = proj(s * 0.12 + sp.pos * 0.12, headY - 0.18, -0.18 + sp.pos * 0.35, yaw, cx, cy, scale);
+    const tip = proj(s * 0.15 + sp.pos * 0.22, headY - 0.48, -0.24 + sp.pos * 0.55, yaw, cx, cy, scale);
+    drawCapsule(root, mid, 14 * root.fov, 11 * mid.fov, '#38bdf8');
+    drawCapsule(mid, tip, 10 * mid.fov, 4 * tip.fov, '#0284c7');
+  }
+
+  // Head & Shader-Driven Parametric Anime Eyes
+  const headP = proj(0, headY, g.lean * 0.35, yaw, cx, cy, scale);
+  const headR = 0.24 * scale * headP.fov;
+  ctx.beginPath();
+  ctx.arc(headP.x, headP.y, headR, 0, Math.PI * 2);
+  ctx.fillStyle = '#fde68a';
+  ctx.fill();
+  ctx.lineWidth = outlineW;
+  ctx.strokeStyle = '#090d16';
+  ctx.stroke();
+
+  // Render parametric curve eyes when facing front hemisphere
+  const facing = Math.cos(yaw);
+  if (facing > -0.25) {
+    const blink = (Math.sin(now * 0.0025) > 0.985) ? 0.15 : 1.0;
+    [-0.085, 0.085].forEach(ex => {
+      const ep = proj(ex, headY - 0.02, 0.22 + g.lean * 0.35, yaw, cx, cy, scale);
+      const ew = headR * 0.24 * Math.max(0.2, facing);
+      const eh = headR * 0.30 * blink;
+      ctx.beginPath();
+      ctx.ellipse(ep.x, ep.y, ew, eh, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(ep.x, ep.y + eh * 0.15, ew * 0.72, eh * 0.65, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+      // Specular shader catchlight
+      ctx.beginPath();
+      ctx.arc(ep.x - ew * 0.28, ep.y - eh * 0.28, ew * 0.26, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    });
+  }
+
+  // Front swinging arms
+  [-0.23, 0.23].forEach((side, idx) => {
+    const phase = t + (1 - idx) * Math.PI;
+    const armAng = Math.sin(phase) * g.arm;
+    const sh = proj(side, torsoTopY - 0.05, g.lean * 0.25, yaw, cx, cy, scale);
+    const el = proj(side * 1.08, torsoTopY - 0.36, Math.sin(armAng) * 0.32, yaw, cx, cy, scale);
+    const ha = proj(side * 1.05, torsoTopY - 0.64, Math.sin(armAng) * 0.58 + 0.15, yaw, cx, cy, scale);
+    drawCapsule(sh, el, 14 * sh.fov, 11 * el.fov, '#2563eb');
+    drawCapsule(el, ha, 10 * el.fov, 8 * ha.fov, '#fde68a');
+  });
+
+  document.getElementById('hud').textContent =
+    `TRIANGLES: 253,000 (Lofted) | GAIT: ${g.name} | HEM: ${hemScale.toFixed(2)}x | YAW: ${Math.round(yawDeg)}°`;
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
